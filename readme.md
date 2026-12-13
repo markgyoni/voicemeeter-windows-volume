@@ -2,9 +2,19 @@
 
 Tray app that allows you to sync windows volume and mute state to Voicemeeter volume controls.
 
-Maintained fork of [Frosthaven/voicemeeter-windows-volume](https://github.com/Frosthaven/voicemeeter-windows-volume). It reads Windows volume through the Core Audio API directly instead of a PowerShell worker, and runs on current Node.js LTS.
-
 The advantage of this application is that you do not need to fiddle with custom macro keys and related workarounds. Any existing methods to change Windows volume (keyboard keys, software, hardware controls, headset controls, etc) will "just work" and retain your system's volume OSD functionality.
+
+## What this fork adds
+
+This is a fork of [Frosthaven/voicemeeter-windows-volume](https://github.com/Frosthaven/voicemeeter-windows-volume). The original hasn't had a release since 2023, so I picked it up and fixed the problems people reported.
+
+It reads the Windows volume directly now. The old version ran a hidden PowerShell process in the background that kept piling up handles and used a few percent of your CPU all the time. Now it barely uses anything.
+
+It keeps running when Voicemeeter closes or restarts, and connects again once Voicemeeter is back. Starting with Windows works without a PowerShell window popping up, and only one copy runs at a time.
+
+If you use Restore Volume At Launch, your volume is also restored after sleep. Your mute state is synced to Voicemeeter at startup too.
+
+Everything is updated to current versions, including Node.js and the Voicemeeter library.
 
 ## How To Install
 
@@ -74,6 +84,5 @@ If you want to see nerdy console output, follow these steps:
 -   `npm install` _Installs dependencies_
 -   `npm run build` _Builds the projects into the \_dist folder_
 -   `npm run rebuild` _Triggers a full rebuild of the node binary, including any changes made to the exe details_
--   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-tools\tests\auto-start-task.test.ps1` _Checks the Windows startup launcher for duplicate-instance regressions_
 
 Please refer to package.json for the complete list of commands.

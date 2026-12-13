@@ -2,7 +2,7 @@
 const STRING_METADATA = {
     name: 'voicemeeter-windows-volume',
     friendlyname: 'Voicemeeter Windows Volume',
-    version: '1.0.0',
+    version: '1.1.0',
 };
 //{{INJECT_END:PKG}}
 
