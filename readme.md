@@ -1,12 +1,14 @@
 # Voicemeeter Windows Volume
 
-Tray app that allows you to sync windows volume and mute state to Voicemeeter volume controls. Made in web technologies. For kicks.
+Tray app that allows you to sync windows volume and mute state to Voicemeeter volume controls.
+
+Maintained fork of [Frosthaven/voicemeeter-windows-volume](https://github.com/Frosthaven/voicemeeter-windows-volume). It reads Windows volume through the Core Audio API directly instead of a PowerShell worker, and runs on current Node.js LTS.
 
 The advantage of this application is that you do not need to fiddle with custom macro keys and related workarounds. Any existing methods to change Windows volume (keyboard keys, software, hardware controls, headset controls, etc) will "just work" and retain your system's volume OSD functionality.
 
 ## How To Install
 
-1. Head over to the [releases](https://github.com/Frosthaven/voicemeeter-windows-volume/releases/) page to download the latest version.
+1. Head over to the [releases](https://github.com/markgyoni/voicemeeter-windows-volume/releases/) page to download the latest version.
 2. Download the installer and run it.
 
 ## Features
@@ -64,14 +66,8 @@ If you want to see nerdy console output, follow these steps:
 
 ## Requirements
 
--   [NodeJS](https://nodejs.org/) _(Currently on 16.19.0)_
--   [Python v3.6-v3.9](https://www.python.org/downloads/) _(Ensure the python binary and scripts folder are in the system PATH variable)_
--   [NASM](https://www.nasm.us/pub/nasm/releasebuilds/2.15.04/) _(Right click > Run as Administrator)_
--   [Windows Build Tools](https://visualstudio.microsoft.com/downloads/?q=build+tools) _(Scroll down until you reach the build tools download link)_
--   [NSIS v3.07+](https://nsis.sourceforge.io/Download) _(Manually add the NSIS folder that contains makensis.exe to the environmental PATH variable)_
--   [ImageMagick](https://imagemagick.org/script/download.php#windows)
-
-Once you have the above tools installed as described, you will need to reboot your computer.
+-   [Node.js](https://nodejs.org/) 24 or newer (the executable is built with the Node.js version in `package.json` → `runtime.node`, downloaded and checksum-verified on first build)
+-   [NSIS v3](https://nsis.sourceforge.io/Download) with `makensis` on PATH (installer only)
 
 ## Commands
 

@@ -15,7 +15,7 @@ const itemVisitGithub = (props) => {
             runPowershell({
                 stdout: false,
                 commands: [
-                    'Start-Process "https://github.com/Frosthaven/voicemeeter-windows-volume"',
+                    'Start-Process "https://github.com/markgyoni/voicemeeter-windows-volume"',
                 ],
                 callback: () => {},
             });
