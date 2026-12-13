@@ -14,3 +14,4 @@ settings.json
 /.idea/inspectionProfiles/Project_Default.xml
 /.idea/vcs.xml
 /.idea/voicemeeter-windows-volume.iml
+build-tools/.cache

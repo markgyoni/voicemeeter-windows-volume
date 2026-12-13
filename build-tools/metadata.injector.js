@@ -11,6 +11,9 @@ Number.prototype.padLeft = function (base, chr) {
   return len > 0 ? new Array(len).join(chr || "0") + this : this;
 };
 
+// NSIS needs a four-part numeric version
+const version4 = pkg.version.split(".").concat(["0", "0", "0"]).slice(0, 4).join(".");
+
 const injector = (file, sectionHandler) => {
   let newChanges = false;
   let fileContents = fs.readFileSync(path.normalize(file)).toString();
@@ -66,18 +69,6 @@ console.log(
   "\x1b[0mEnsuring files have the latest package.json metadata..." + os.EOL
 );
 
-injector("./build-tools/build.nexe.js", (section_name) => {
-  switch (section_name) {
-    case "PKG":
-      return [
-        `    output: \`../_dist/${pkg.name}/required/${pkg.binaryName}\`,`,
-        `    rc: {`,
-        `        CompanyName: '${pkg.author}'`,
-        `    },`,
-      ];
-  }
-});
-
 injector("./build-tools/build.installer.nsi", (section_name) => {
   switch (section_name) {
     case "PKG":
@@ -87,8 +78,8 @@ injector("./build-tools/build.installer.nsi", (section_name) => {
         `!define PACKAGE_NAME "${pkg.name}"`,
         `!define EXE_NAME "${pkg.binaryName}"`,
         `!define PRODUCT_DESCRIPTION "${pkg.description}"`,
-        `!define PRODUCT_VERSION "${pkg.version}"`,
-        `!define SETUP_VERSION ${pkg.version}`,
+        `!define PRODUCT_VERSION "${version4}"`,
+        `!define SETUP_VERSION ${version4}`,
         `!define MUI_TEXT_WELCOME_INFO_TEXT "This will guide you through the installation of ${pkg.friendlyName} v${pkg.version}.$\\r$\\n$\\r$\\nClick Next to continue."`,
         `Name "${pkg.friendlyName}"`,
         `BrandingText "${pkg.friendlyName} v${pkg.version}"`,

@@ -1,94 +1,68 @@
 const path = require("path");
-const nodeExternals = require("webpack-node-externals");
-const fs = require("fs");
+const webpack = require("webpack");
 const CopyPlugin = require("copy-webpack-plugin");
-const TerserPlugin = require("terser-webpack-plugin");
 const pkg = require("../package.json");
 
-/// PRE-CONFIG *****************************************************************
-//******************************************************************************
-// we hard copy all node_modules that we can't bundle into the executable for
-// one reason or another
-let hard_copy = [];
+const distDir = `../_dist/${pkg.name}`;
 
-const hard_copy_modules = [
-  "ffi-napi",
-  "ref-napi",
-  "ref-array-napi",
+// modules that can't be bundled (native code, or binaries resolved relative to
+// the module folder). they are copied next to the executable and loaded from
+// there at runtime
+const external_modules = ["koffi", "systray2"];
+const copied_modules = [
+  "koffi",
+  "@koromix/koffi-win32-x64",
   "systray2",
-  "voicemeeter-connector",
+  "fs-extra",
+  "graceful-fs",
+  "jsonfile",
+  "universalify",
+  "debug",
+  "ms",
 ];
-hard_copy_modules.forEach((module) => {
-  hard_copy.push({
-    from: `./node_modules/${module}`,
-    to: `../_dist/${pkg.name}/required/node_modules/${module}`,
-  });
-});
 
-// we also hard copy assets necessary to complete the project
-hard_copy.push({
-  from: "./src/assets",
-  to: `../_dist/${pkg.name}/required/assets`,
-});
-hard_copy.push({
-  from: "./build-tools/include/auto-start-task.ps1",
-  to: `../_dist/${pkg.name}/auto-start-task.ps1`,
-});
-hard_copy.push({
-  from: "./build-tools/include/app-launcher.vbs",
-  to: `../_dist/${pkg.name}/app-launcher.vbs`,
-});
-hard_copy.push({
-  from: "./build-tools/include/app-launcher-debug.vbs",
-  to: `../_dist/${pkg.name}/app-launcher-debug.vbs`,
-});
+const hard_copy = copied_modules.map((module) => ({
+  from: `./node_modules/${module}`,
+  to: `${distDir}/required/node_modules/${module}`,
+  globOptions: {
+    ignore: ["**/*.md", "**/doc/**", "**/vendor/**", "**/*.{cc,hh,S,asm,inc,def}"],
+  },
+}));
 
-/// WEBPACK CONFIG *************************************************************
-//******************************************************************************
+hard_copy.push(
+  { from: "./src/assets", to: `${distDir}/required/assets` },
+  { from: "./build-tools/include/auto-start-task.ps1", to: `${distDir}/auto-start-task.ps1` },
+  { from: "./build-tools/include/app-launcher.vbs", to: `${distDir}/app-launcher.vbs` },
+  { from: "./build-tools/include/app-launcher-debug.vbs", to: `${distDir}/app-launcher-debug.vbs` }
+);
+
 module.exports = {
   context: path.resolve(__dirname, "../"),
   entry: "./src/index.js",
   output: {
-    path: path.resolve("./_build"),
-    filename: "webpack.bundle.js",
+    path: path.resolve(__dirname, "../_build"),
+    filename: "app.js",
   },
-  target: "node",
-  externalsPresets: { node: true },
-  externals: [nodeExternals()],
-
+  target: "node24",
   mode: "production",
-  module: {
-    rules: [
-      { test: /\.node$/, use: "node-loader" },
-      {
-        test: /\.m?js$/,
-        exclude: /(node_modules|bower_components)/,
-        use: {
-          loader: "babel-loader",
-          options: {
-            presets: ["@babel/preset-env"],
-            plugins: ["@babel/transform-runtime"],
-          },
-        },
-      },
-    ],
-  },
+  // keep the real __dirname: the folder of the executable (or of app.js
+  // when run with plain node)
+  node: { __dirname: false, __filename: false },
+  externalsType: "var",
+  externals: Object.fromEntries(
+    external_modules.map((m) => [m, `__requireExternal(${JSON.stringify(m)})`])
+  ),
   plugins: [
-    new CopyPlugin({
-      patterns: hard_copy,
-      options: {
-        concurrency: 100,
-      },
+    // a single executable can only require() builtins, so external modules
+    // are resolved from the node_modules folder next to the executable
+    new webpack.BannerPlugin({
+      raw: true,
+      entryOnly: true,
+      banner:
+        "const __requireExternal = require('node:module').createRequire(" +
+        "require('node:path').join(__dirname, 'app.js'));",
     }),
+    new CopyPlugin({ patterns: hard_copy }),
   ],
-  optimization: {
-    minimize: true,
-    minimizer: [
-      new TerserPlugin({
-        terserOptions: {
-          mangle: true,
-        },
-      }),
-    ],
-  },
+  performance: { hints: false },
 };
