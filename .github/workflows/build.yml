@@ -110,6 +110,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # --notes-from-tag reads the annotated tag from a local checkout
+      - uses: actions/checkout@v7
+
+      - name: Fetch the annotated tag
+        run: git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+
       - uses: actions/download-artifact@v8
         with:
           name: release
@@ -120,6 +126,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "$GITHUB_REF_NAME" release/*
-          --repo "$GITHUB_REPOSITORY"
           --title "${GITHUB_REF_NAME#v}"
           --notes-from-tag
