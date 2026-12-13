@@ -4,6 +4,9 @@
 
 // imports *********************************************************************
 
+import net from 'net';
+import os from 'os';
+
 // local
 import { systray, setupPersistantSystray } from './lib/persistantSysTray';
 import { startAudioSync } from './lib/managers/audioSyncManager';
@@ -21,7 +24,7 @@ const exitHandler = (options, exitCode) => {
         let vm = getVoicemeeterConnection();
         vm && vm.disconnect();
         vm = null;
-        systray.kill(false);
+        systray && systray.kill(false);
         console.log('clean exit');
     }
     if (exitCode) console.log('Exit Code:', exitCode);
@@ -34,18 +37,34 @@ process.on('SIGINT', exitHandler.bind(null, { exit: true }));
 // catches "kill pid" (for example: nodemon restart)
 process.on('SIGUSR1', exitHandler.bind(null, { exit: true }));
 process.on('SIGUSR2', exitHandler.bind(null, { exit: true }));
-// catches uncaught exceptions
-process.on('uncaughtException', exitHandler.bind(null, { exit: true }));
+// log unexpected errors instead of quitting, so one bad event (a device
+// change, a Voicemeeter restart) doesn't take the tray app down with it
+process.on('uncaughtException', (error) => {
+    console.log('Unexpected error:', error);
+});
+process.on('unhandledRejection', (error) => {
+    console.log('Unhandled promise rejection:', error);
+});
 
 // initialize the tray app *****************************************************
 
-console.log('Voicemeeter Windows Volume started, Process ID: ', process.pid);
-setupPersistantSystray({
-    trayApp: getTrayApp('default'),
-    defaults,
-    settingsPath,
-    onReady: () => {
-        console.log('Starting audio synchronization');
-        startAudioSync();
-    },
+// only one instance per user: the second one finds the pipe taken and exits
+const instanceLock = net.createServer();
+instanceLock.on('error', () => {
+    console.log('Voicemeeter Windows Volume is already running');
+    process.exit(0);
 });
+instanceLock.listen(`\\\\.\\pipe\\voicemeeter-windows-volume-${os.userInfo().username}`, start);
+
+function start() {
+    console.log('Voicemeeter Windows Volume started, Process ID: ', process.pid);
+    setupPersistantSystray({
+        trayApp: getTrayApp('default'),
+        defaults,
+        settingsPath,
+        onReady: () => {
+            console.log('Starting audio synchronization');
+            startAudioSync();
+        },
+    });
+}
