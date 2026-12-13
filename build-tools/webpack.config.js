@@ -31,7 +31,6 @@ const hard_copy = copied_modules.map((module) => ({
 
 hard_copy.push(
   { from: "./src/assets", to: `${distDir}/required/assets` },
-  { from: "./build-tools/include/auto-start-task.ps1", to: `${distDir}/auto-start-task.ps1` },
   { from: "./build-tools/include/app-launcher.vbs", to: `${distDir}/app-launcher.vbs` },
   { from: "./build-tools/include/app-launcher-debug.vbs", to: `${distDir}/app-launcher-debug.vbs` }
 );

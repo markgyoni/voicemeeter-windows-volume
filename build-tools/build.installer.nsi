@@ -11,16 +11,16 @@
 ; Injected
 
 ;{{INJECT_START:PKG}}
-OutFile "../_dist/Install_voicemeeter-windows-volume_v1.0.0_x64.exe"
+OutFile "../_dist/Install_voicemeeter-windows-volume_v1.1.0_x64.exe"
 !define PRODUCT_NAME "Voicemeeter Windows Volume"
 !define PACKAGE_NAME "voicemeeter-windows-volume"
 !define EXE_NAME "VMWV.exe"
 !define PRODUCT_DESCRIPTION "Tray app that allows you to sync windows volume and mute state to Voicemeeter volume controls"
-!define PRODUCT_VERSION "1.0.0.0"
-!define SETUP_VERSION 1.0.0.0
-!define MUI_TEXT_WELCOME_INFO_TEXT "This will guide you through the installation of Voicemeeter Windows Volume v1.0.0.$\r$\n$\r$\nClick Next to continue."
+!define PRODUCT_VERSION "1.1.0.0"
+!define SETUP_VERSION 1.1.0.0
+!define MUI_TEXT_WELCOME_INFO_TEXT "This will guide you through the installation of Voicemeeter Windows Volume v1.1.0.$\r$\n$\r$\nClick Next to continue."
 Name "Voicemeeter Windows Volume"
-BrandingText "Voicemeeter Windows Volume v1.0.0"
+BrandingText "Voicemeeter Windows Volume v1.1.0"
 InstallDir "$PROGRAMFILES\Voicemeeter Windows Volume"
 InstallDirRegKey HKCU "Software\Voicemeeter Windows Volume" ""
 ;{{INJECT_END:PKG}}
@@ -90,7 +90,7 @@ Section "Tray Application" MyApp1
     SetOutPath "$INSTDIR"
 
     File /nonfatal /a /r "..\_dist\${PACKAGE_NAME}\required"
-    File "..\_dist\${PACKAGE_NAME}\auto-start-task.ps1"
+    Delete "$INSTDIR\auto-start-task.ps1"
     File "..\_dist\${PACKAGE_NAME}\app-launcher-debug.vbs"
     File "..\_dist\${PACKAGE_NAME}\app-launcher.vbs"
 
@@ -102,12 +102,12 @@ Section "Tray Application" MyApp1
 ;{{INJECT_START:UNINSTALLER}}
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "Publisher" "markgyoni"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "DisplayName" "Voicemeeter Windows Volume"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "DisplayVersion" 1.0.0
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "DisplayVersion" 1.1.0
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "DisplayIcon" "$INSTDIR\required\${EXE_NAME},0"
 ;{{INJECT_END:UNINSTALLER}}
 
-    ; Start the application by calling auto-start-task.ps1
-    ExecWait "powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File $\"$INSTDIR\auto-start-task.ps1$\" -FFFeatureOff"
+    ; start the app; it registers its own startup task
+    Exec `"$SYSDIR\wscript.exe" "$INSTDIR\app-launcher.vbs"`
 
 SectionEnd
 

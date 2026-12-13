@@ -7,19 +7,20 @@ import { STRING_METADATA } from "../strings";
  */
 const enableStartOnLaunch = () => {
   console.log("Enabling automatic start with Windows");
-  let actionPath = path.normalize(__dirname + "/../auto-start-task.ps1");
+  // the .vbs launcher starts the app without flashing a console window
+  let actionPath = path.normalize(__dirname + "/../app-launcher.vbs");
 
   let psCommand = `
         $name = "${STRING_METADATA.name}";
         $description = "Runs ${STRING_METADATA.friendlyname} app at login";
-        $argument = '-ExecutionPolicy Bypass -WindowStyle Hidden -File "${actionPath}" -FFFeatureOff';
-        $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $argument;
-        $trigger = New-ScheduledTaskTrigger -AtLogon;
-        $principal = New-ScheduledTaskPrincipal -GroupId "BUILTIN\\Administrators" -RunLevel Highest;
+        $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name;
+        $action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument '"${actionPath}"';
+        $trigger = New-ScheduledTaskTrigger -AtLogon -User $user;
+        $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest;
         $settings = New-ScheduledTaskSettingsSet -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries -DontStopOnIdleEnd -ExecutionTimeLimit 0;
         $task = New-ScheduledTask -Description $description -Action $action -Principal $principal -Trigger $trigger -Settings $settings;
 
-        Unregister-ScheduledTask -TaskName $name -Confirm:$false;
+        Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue;
         Register-ScheduledTask $name -InputObject $task;
     `;
 
