@@ -93,26 +93,50 @@ interface IMMDeviceEnumerator {\r\n
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorComObject { };\r\n
 \r\n
 public class Audio {\r\n
-    static IAudioEndpointVolume Vol() {\r\n
-    var enumerator = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;\r\n
+    // The device enumerator is created once and reused. The device and\r\n
+    // endpoint objects are released explicitly after every call, so their\r\n
+    // kernel handles are freed immediately instead of piling up until a\r\n
+    // gen2 garbage collection runs the RCW finalizers.\r\n
+    static IMMDeviceEnumerator enumerator;\r\n
+    static T WithVol<T>(System.Func<IAudioEndpointVolume, T> action) {\r\n
+    if (enumerator == null) { enumerator = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator; }\r\n
     IMMDevice dev = null;\r\n
-    Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(/*eRender*/ 0, /*eMultimedia*/ 1, out dev));\r\n
     IAudioEndpointVolume epv = null;\r\n
+    try {\r\n
+    Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(/*eRender*/ 0, /*eMultimedia*/ 1, out dev));\r\n
     var epvid = typeof(IAudioEndpointVolume).GUID;\r\n
     Marshal.ThrowExceptionForHR(dev.Activate(ref epvid, /*CLSCTX_ALL*/ 23, 0, out epv));\r\n
-    return epv;\r\n
+    return action(epv);\r\n
+    } catch {\r\n
+    // e.g. the audio service restarted: drop the cached enumerator so the\r\n
+    // next call creates a fresh one\r\n
+    if (enumerator != null) { Marshal.ReleaseComObject(enumerator); enumerator = null; }\r\n
+    throw;\r\n
+    } finally {\r\n
+    if (epv != null) { Marshal.ReleaseComObject(epv); }\r\n
+    if (dev != null) { Marshal.ReleaseComObject(dev); }\r\n
+    }\r\n
     }\r\n
     public static float Volume {\r\n
-    get {float v = -1; Marshal.ThrowExceptionForHR(Vol().GetMasterVolumeLevelScalar(out v)); return v;}\r\n
-    set {Marshal.ThrowExceptionForHR(Vol().SetMasterVolumeLevelScalar(value, System.Guid.Empty));}\r\n
+    get { return WithVol(e => { float v = -1; Marshal.ThrowExceptionForHR(e.GetMasterVolumeLevelScalar(out v)); return v; }); }\r\n
+    set { WithVol(e => { Marshal.ThrowExceptionForHR(e.SetMasterVolumeLevelScalar(value, System.Guid.Empty)); return 0; }); }\r\n
     }\r\n
     public static bool Mute {\r\n
-    get { bool mute; Marshal.ThrowExceptionForHR(Vol().GetMute(out mute)); return mute; }\r\n
-    set { Marshal.ThrowExceptionForHR(Vol().SetMute(value, System.Guid.Empty)); }\r\n
+    get { return WithVol(e => { bool m; Marshal.ThrowExceptionForHR(e.GetMute(out m)); return m; }); }\r\n
+    set { WithVol(e => { Marshal.ThrowExceptionForHR(e.SetMute(value, System.Guid.Empty)); return 0; }); }\r\n
+    }\r\n
+    // volume and mute read through a single endpoint activation, one per line\r\n
+    public static string State {\r\n
+    get { return WithVol(e => {\r\n
+    float v = -1; bool m;\r\n
+    Marshal.ThrowExceptionForHR(e.GetMasterVolumeLevelScalar(out v));\r\n
+    Marshal.ThrowExceptionForHR(e.GetMute(out m));\r\n
+    return v.ToString(System.Globalization.CultureInfo.InvariantCulture) + System.Environment.NewLine + m.ToString();\r\n
+    }); }\r\n
     }\r\n
 };\r\n
 '@\r\n`,
-    command: "[Audio]::Volume | Out-Host; [Audio]::Mute | Out-Host;",
+    command: "[Audio]::State | Out-Host;",
     onResponse: (data) => {
       if (data && data.length > 0) {
         // get volume and mute state out of the top two lines
