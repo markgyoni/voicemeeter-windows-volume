@@ -1,11 +1,7 @@
 import { EventEmitter } from "events";
-import {
-  startPowershellWorker,
-  stopPowershellWorker,
-  sendToPowershellWorker,
-} from "../runPowershell";
+import { startPowershellWorker, stopPowershellWorker } from "../runPowershell";
+import * as coreAudio from "../coreAudio";
 
-const label = "AudioScanner";
 const labelAudioDevices = "AudioDeviceScanner";
 const labelAllDevices = "AllDeviceScanner";
 import * as chalk from "colorette";
@@ -42,17 +38,63 @@ const getDevices = () => {
   return audioDevices;
 };
 
-const setVolume = (volume) => {
-  // PS C:\> [Audio]::Volume = 0.75  # Set volume to 75%
-  sendToPowershellWorker({
-    label: label,
-    command: `[Audio]::Volume = ${volume * 0.01}`,
-  });
+const setVolume = (newVolume) => {
+  try {
+    coreAudio.setVolume(newVolume);
+  } catch (e) {
+    console.log("Could not set Windows volume:", e.message);
+  }
 };
 
 const setMuted = (isMuted) => {
-  // PS C:\> [Audio]::Mute = $true   # Mute speaker
-  console.log("setMuted not yet implemented");
+  try {
+    coreAudio.setMuted(isMuted);
+  } catch (e) {
+    console.log("Could not set Windows mute state:", e.message);
+  }
+};
+
+let scannerInterval = null;
+
+const scan = () => {
+  let state;
+  try {
+    state = coreAudio.getState();
+  } catch (e) {
+    // no default output device right now; try again on the next tick
+    return;
+  }
+  const newVolume = state.volume;
+  const newMuted = state.muted;
+
+  let firstStart = false;
+  let volumeEvent = null;
+  let muteEvent = null;
+
+  if (volume !== newVolume) {
+    if (volume === null) {
+      firstStart = true;
+    } else {
+      volumeEvent = { old: volume, new: newVolume };
+    }
+    volume = newVolume;
+  }
+  if (muted !== newMuted) {
+    if (muted !== null) {
+      muteEvent = { old: muted, new: newMuted };
+    }
+    muted = newMuted;
+  }
+
+  if (firstStart) {
+    AudioEvents.emit("started");
+  }
+  if (volumeEvent) {
+    AudioEvents.emit("volume", volumeEvent);
+  }
+  if (muteEvent) {
+    AudioEvents.emit("mute", muteEvent);
+  }
 };
 
 const startAudioScanner = (interval) => {
@@ -60,152 +102,13 @@ const startAudioScanner = (interval) => {
     return;
   }
   started = true;
-
-  startPowershellWorker({
-    interval: interval,
-    label: label,
-    setup: `Add-Type -TypeDefinition @'\r\n
-using System.Runtime.InteropServices;\r\n
-\r\n
-[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]\r\n
-interface IAudioEndpointVolume {\r\n
-    // f(), g(), ... are unused COM method slots. Define these if you care\r\n
-    int f(); int g(); int h(); int i();\r\n
-    int SetMasterVolumeLevelScalar(float fLevel, System.Guid pguidEventContext);\r\n
-    int j();\r\n
-    int GetMasterVolumeLevelScalar(out float pfLevel);\r\n
-    int k(); int l(); int m(); int n();\r\n
-    int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, System.Guid pguidEventContext);\r\n
-    int GetMute(out bool pbMute);\r\n
-};\r\n
-\r\n
-[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]\r\n
-interface IMMDevice {\r\n
-    int Activate(ref System.Guid id, int clsCtx, int activationParams, out IAudioEndpointVolume aev);\r\n
-};\r\n
-\r\n
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]\r\n
-interface IMMDeviceEnumerator {\r\n
-    int f(); // Unused\r\n
-    int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);\r\n
-};\r\n
-\r\n
-[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorComObject { };\r\n
-\r\n
-public class Audio {\r\n
-    // The device enumerator is created once and reused. The device and\r\n
-    // endpoint objects are released explicitly after every call, so their\r\n
-    // kernel handles are freed immediately instead of piling up until a\r\n
-    // gen2 garbage collection runs the RCW finalizers.\r\n
-    static IMMDeviceEnumerator enumerator;\r\n
-    static T WithVol<T>(System.Func<IAudioEndpointVolume, T> action) {\r\n
-    if (enumerator == null) { enumerator = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator; }\r\n
-    IMMDevice dev = null;\r\n
-    IAudioEndpointVolume epv = null;\r\n
-    try {\r\n
-    Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(/*eRender*/ 0, /*eMultimedia*/ 1, out dev));\r\n
-    var epvid = typeof(IAudioEndpointVolume).GUID;\r\n
-    Marshal.ThrowExceptionForHR(dev.Activate(ref epvid, /*CLSCTX_ALL*/ 23, 0, out epv));\r\n
-    return action(epv);\r\n
-    } catch {\r\n
-    // e.g. the audio service restarted: drop the cached enumerator so the\r\n
-    // next call creates a fresh one\r\n
-    if (enumerator != null) { Marshal.ReleaseComObject(enumerator); enumerator = null; }\r\n
-    throw;\r\n
-    } finally {\r\n
-    if (epv != null) { Marshal.ReleaseComObject(epv); }\r\n
-    if (dev != null) { Marshal.ReleaseComObject(dev); }\r\n
-    }\r\n
-    }\r\n
-    public static float Volume {\r\n
-    get { return WithVol(e => { float v = -1; Marshal.ThrowExceptionForHR(e.GetMasterVolumeLevelScalar(out v)); return v; }); }\r\n
-    set { WithVol(e => { Marshal.ThrowExceptionForHR(e.SetMasterVolumeLevelScalar(value, System.Guid.Empty)); return 0; }); }\r\n
-    }\r\n
-    public static bool Mute {\r\n
-    get { return WithVol(e => { bool m; Marshal.ThrowExceptionForHR(e.GetMute(out m)); return m; }); }\r\n
-    set { WithVol(e => { Marshal.ThrowExceptionForHR(e.SetMute(value, System.Guid.Empty)); return 0; }); }\r\n
-    }\r\n
-    // volume and mute read through a single endpoint activation, one per line\r\n
-    public static string State {\r\n
-    get { return WithVol(e => {\r\n
-    float v = -1; bool m;\r\n
-    Marshal.ThrowExceptionForHR(e.GetMasterVolumeLevelScalar(out v));\r\n
-    Marshal.ThrowExceptionForHR(e.GetMute(out m));\r\n
-    return v.ToString(System.Globalization.CultureInfo.InvariantCulture) + System.Environment.NewLine + m.ToString();\r\n
-    }); }\r\n
-    }\r\n
-};\r\n
-'@\r\n`,
-    command: "[Audio]::State | Out-Host;",
-    onResponse: (data) => {
-      if (data && data.length > 0) {
-        // get volume and mute state out of the top two lines
-        // replace any ',' with a '.' - some locales use unparsable comma
-        let newVolume = Math.round(
-          parseFloat(data.shift().replace(",", ".")) * 100
-        );
-        let newMuted = data.shift() === "True" ? true : false;
-
-        let events = {
-          first_start: {
-            enable: false,
-          },
-          volume: {
-            enable: false,
-            data: null,
-          },
-          muted: {
-            enable: false,
-            data: null,
-          },
-        };
-
-        // update our values and prepare events
-        if (volume !== newVolume && !isNaN(newVolume)) {
-          if (volume === null && newVolume !== null) {
-            events.first_start.enable = true;
-          }
-          if (null !== volume) {
-            events.volume.enable = true;
-            events.volume.data = {
-              old: volume,
-              new: newVolume,
-            };
-          }
-          volume = newVolume;
-        }
-        if (muted !== newMuted) {
-          if (null !== muted) {
-            events.muted.enable = true;
-            events.muted.data = {
-              old: muted,
-              new: newMuted,
-            };
-          }
-          muted = newMuted;
-        }
-        if (events.first_start.enable) {
-          AudioEvents.emit("started");
-        }
-
-        if (events.volume.enable) {
-          AudioEvents.emit("volume", events.volume.data);
-        }
-        if (events.muted.enable) {
-          AudioEvents.emit("mute", events.muted.data);
-        }
-
-        //cleanup
-        events = null;
-        newVolume = null;
-        newMuted = null;
-      }
-    },
-  });
+  scan();
+  scannerInterval = setInterval(scan, interval);
 };
 
 const stopAudioScanner = () => {
-  stopPowershellWorker(label);
+  clearInterval(scannerInterval);
+  scannerInterval = null;
   AudioEvents.emit("stopped");
   started = false;
 };
