@@ -55,8 +55,18 @@ const setMuted = (isMuted) => {
 };
 
 let scannerInterval = null;
+let lastScanAt = null;
+
+// a gap this long between two scans means the system was asleep
+const RESUME_GAP_MS = 5000;
 
 const scan = () => {
+  const now = Date.now();
+  if (lastScanAt !== null && now - lastScanAt > RESUME_GAP_MS) {
+    AudioEvents.emit("resume");
+  }
+  lastScanAt = now;
+
   let state;
   try {
     state = coreAudio.getState();
