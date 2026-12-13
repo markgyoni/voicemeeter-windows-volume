@@ -88,9 +88,12 @@ const createPowershellHost = (label, onResponse) => {
         match = null;
     };
 
+    // a chunk can end in the middle of a line; keep the tail for the next one
+    let pending = '';
     powershellHosts[label].stdout.on('data', function (data) {
         // lines can come in solo or multiple. we need them 1 at a time here.
-        let receivedLines = data.toString().split(/[\r\n]+/);
+        let receivedLines = (pending + data.toString()).split(/[\r\n]+/);
+        pending = receivedLines.pop();
         receivedLines.forEach((line) => {
             line = line.trim();
             if (line.length > 0) {
