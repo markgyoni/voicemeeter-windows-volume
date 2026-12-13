@@ -78,7 +78,7 @@ const setInitialVolume = () => {
  */
 const connectVoicemeeter = () => {
     return new Promise((resolve, reject) => {
-        waitForProcess(/voicemeeter(.*[^(setup)])?.exe/g, () => {
+        waitForProcess(/voicemeeter(?!.*(?:setup|macrobuttons))[a-z0-9_]*\.exe/, () => {
             Voicemeeter.init().then(async (voicemeeter) => {
                 try {
                     voicemeeter.connect();
@@ -226,11 +226,8 @@ const runWinAudio = () => {
                     }
                     let tokens = value.sid.split('_');
                     try {
-                        voicemeeterConnection.setParameter(
-                            tokens[0],
-                            tokens[1],
-                            'Gain',
-                            voicemeeterGain
+                        voicemeeterConnection.setOption(
+                            `${tokens[0]}[${tokens[1]}].Gain=${voicemeeterGain};`
                         );
                     } catch (e) {}
                     voicemeeterGain = null;
@@ -259,11 +256,8 @@ const runWinAudio = () => {
                         const type = '';
                         const isMute = status.new ? 1 : 0;
                         try {
-                            voicemeeterConnection.setParameter(
-                                tokens[0],
-                                tokens[1],
-                                'Mute',
-                                isMute
+                            voicemeeterConnection.setOption(
+                                `${tokens[0]}[${tokens[1]}].Mute=${isMute};`
                             );
                         } catch (e) {}
                     }
@@ -305,8 +299,8 @@ const updateBindingLabels = debounce(() => {
                     index = parseInt(tokens[1]);
                 let lastTitle = value.title;
                 let lastHidden = value.hidden;
-                let label = vm.getParameter(type, index, 'Label');
-                let deviceName = vm.getParameter(type, index, 'device.name');
+                let label = vm.getOption(`${type}[${index}].Label`);
+                let deviceName = vm.getOption(`${type}[${index}].device.name`);
 
                 let newFriendlyNames = friendlyNames[type];
                 if (newFriendlyNames[index]) {
@@ -377,7 +371,7 @@ const startAudioSync = () => {
                             .applaunch
                     )
                 );
-                voicemeeterConnection.sendCommand('Restart', 1);
+                voicemeeterConnection.setOption('Command.Restart=1;');
             }
         })
         .catch((error) => {

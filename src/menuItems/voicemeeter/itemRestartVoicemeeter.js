@@ -29,7 +29,7 @@ const itemRestartVoicemeeter = (props) => {
                             )
                         );
                         let vm = getVoicemeeterConnection();
-                        vm && vm.sendCommand('Restart', 1);
+                        vm && vm.setOption('Command.Restart=1;');
                         vm = null;
                     }
                 }, 7000);

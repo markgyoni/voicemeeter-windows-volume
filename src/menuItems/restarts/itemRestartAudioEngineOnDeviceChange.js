@@ -6,7 +6,7 @@ import {
   startAudioDeviceScanner,
   stopAudioDeviceScanner,
 } from "../../lib/workers/windowsAudioScanner";
-import chalk from "colorette";
+import * as chalk from 'colorette';
 
 /**
  * menu entry for automatically restarting the audio engine when devices change
@@ -34,7 +34,7 @@ const itemRestartAudioEngineOnDeviceChange = (props) => {
               `(${chalk.magenta(((devices.old > 0) ? devices.old : 0))} => ${chalk.green(devices.new)})`
             );
             let vm = getVoicemeeterConnection();
-            vm && vm.sendCommand("Restart", 1);
+            vm && vm.setOption('Command.Restart=1;');
             vm = null;
           }, 1000);
         }

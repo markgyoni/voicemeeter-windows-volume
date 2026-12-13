@@ -36,7 +36,7 @@ const restartVM = (reason) => {
             )
         );
         let vm = getVoicemeeterConnection();
-        vm && vm.sendCommand('Restart', 1);
+        vm && vm.setOption('Command.Restart=1;');
         vm = null;
 
         if (isToggleChecked('apply_crackle_fix')) {

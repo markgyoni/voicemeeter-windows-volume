@@ -2,7 +2,7 @@ import path from "path";
 import fs from "fs";
 
 import { systray } from "../persistantSysTray";
-import chalk from "colorette";
+import * as chalk from 'colorette';
 let settingsFilePath = "";
 let settings = null;
 

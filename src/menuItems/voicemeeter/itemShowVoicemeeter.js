@@ -14,7 +14,7 @@ const itemShowVoicemeeter = (props) => {
         button: true,
         click: () => {
             let vm = getVoicemeeterConnection();
-            vm && vm.sendCommand('Show', 1);
+            vm && vm.setOption('Command.Show=1;');
             vm = null;
         },
     };

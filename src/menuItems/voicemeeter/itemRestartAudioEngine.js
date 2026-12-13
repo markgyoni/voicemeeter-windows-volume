@@ -21,7 +21,7 @@ const itemRestartAudioEngine = (props) => {
                             .userinput
                     )
                 );
-                voicemeeterConnection.sendCommand('Restart', 1);
+                voicemeeterConnection.setOption('Command.Restart=1;');
             }
         },
     };
