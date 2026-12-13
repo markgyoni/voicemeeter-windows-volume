@@ -1,4 +1,4 @@
-import { waitForProcess } from './processManager';
+import { waitForProcess, findProcessId, isProcessAlive } from './processManager';
 import {
     STRING_VOICEMEETER_FRIENDLY_NAMES,
     STRING_CONSOLE_ENTRIES,
@@ -14,17 +14,23 @@ import { Voicemeeter } from 'voicemeeter-connector';
 import {
     AudioEvents,
     getVolume,
+    getMuted,
     setVolume,
     startAudioScanner,
 } from '../workers/windowsAudioScanner';
-import { startWindowsEventScanner } from '../workers/windowsEventScanner';
 import { debounce } from '../util';
 
+// matches the Voicemeeter executables, but not their setup or MacroButtons
+const VOICEMEETER_PROCESS = /voicemeeter(?!.*(?:setup|macrobuttons))[a-z0-9_]*\.exe/;
+const RETRY_MS = 5000;
+
 let voicemeeterConnection = null;
-let voicemeeterLoaded = false;
+let voicemeeterApi = null;
+let changeListenerAttached = false;
+let firstConnect = true;
 let lastVolume = null;
-let lastEventTimestamp = Date.now();
 let lastVolumeTime = Date.now();
+let resumeGuardUntil = 0;
 
 /**
  * called when Windows audio levels have changed
@@ -33,15 +39,11 @@ let lastVolumeTime = Date.now();
  * @param {int} volume.old the old volume
  */
 const winAudioChanged = (volume) => {
+    // right after a resume the driver may reset the volume; don't remember that
+    if (Date.now() < resumeGuardUntil) {
+        return;
+    }
     isToggleChecked('remember_volume') && rememberCurrentVolume(volume.new);
-};
-
-/**
- * called when Voicemeeter properties have changed
- * @param {*} voicemeeter the voicemeeter connection handle
- */
-const voicemeeterChanged = (voicemeeter) => {
-    updateBindingLabels();
 };
 
 /**
@@ -74,56 +76,34 @@ const setInitialVolume = () => {
 };
 
 /**
- * connects to the voicemeeter client api once it is available
+ * the bound strips and buses, as [type, index] pairs
  */
-const connectVoicemeeter = () => {
-    return new Promise((resolve, reject) => {
-        waitForProcess(/voicemeeter(?!.*(?:setup|macrobuttons))[a-z0-9_]*\.exe/, () => {
-            Voicemeeter.init().then(async (voicemeeter) => {
-                try {
-                    voicemeeter.connect();
+const getBindings = () => {
+    let bindings = [];
+    for (let [key, value] of systray.internalIdMap) {
+        if (
+            value.checked &&
+            (value?.sid?.startsWith('Strip') || value?.sid?.startsWith('Bus'))
+        ) {
+            const tokens = value.sid.split('_');
+            bindings.push([tokens[0], tokens[1]]);
+        }
+    }
+    return bindings;
+};
 
-                    // changes happen rapidly on voicemeeter startup, and stop after
-                    // the engine is fully loaded. we can wait until changes stop
-                    // to detect when the voicemeeter engine is fully loaded
-                    let voicemeeterEngineWaiter;
-
-                    voicemeeter.attachChangeEvent(() => {
-                        if (!voicemeeterLoaded) {
-                            lastEventTimestamp = Date.now();
-                        }
-
-                        let moment = new Date();
-                        // console.log(
-                        //     `Voicemeeter: [${moment.getHours()}:${moment.getMinutes()}:${moment.getSeconds()}] Changed detected`
-                        // );
-                        moment = null;
-                        voicemeeterChanged(voicemeeter);
-                    });
-
-                    lastEventTimestamp = Date.now();
-                    voicemeeterEngineWaiter = setInterval(() => {
-                        let timeDelta = Date.now() - lastEventTimestamp;
-                        if (timeDelta >= 3000) {
-                            // 3 seconds have passed between events, assume loaded
-                            clearInterval(voicemeeterEngineWaiter);
-                            voicemeeterLoaded = true;
-                            console.log('Voicemeeter: Fully Initialized');
-                            resolve(voicemeeter);
-                        }
-                    }, 1000);
-
-                    voicemeeterConnection = voicemeeter;
-                } catch {
-                    systray.kill(false);
-                    setTimeout(() => {
-                        process.exit();
-                    }, 1000);
-                    reject('Error Attaching to Voicemeeter');
-                }
-            });
-        });
-    });
+/**
+ * sends a parameter to every bound strip and bus
+ */
+const setOnBindings = (parameter, value) => {
+    if (!voicemeeterConnection) {
+        return;
+    }
+    for (const [type, index] of getBindings()) {
+        try {
+            voicemeeterConnection.setOption(`${type}[${index}].${parameter}=${value};`);
+        } catch (e) {}
+    }
 };
 
 /**
@@ -168,12 +148,167 @@ const convertVolumeToVoicemeeterGain = (windowsVolume, gain_min, gain_max) => {
 };
 
 /**
+ * applies a Windows volume level (0-100) to the bound strips and buses
+ */
+const applyVolume = (windowsVolume) => {
+    const settings = getSettings();
+    const gain = isToggleChecked('linear_volume_scale')
+        ? convertVolumeToVoicemeeterGainLinear(
+              windowsVolume,
+              settings.gain_min,
+              settings.gain_max
+          )
+        : convertVolumeToVoicemeeterGain(
+              windowsVolume,
+              settings.gain_min,
+              settings.gain_max
+          );
+    setOnBindings('Gain', gain);
+};
+
+/**
+ * applies the Windows mute state to the bound strips and buses
+ */
+const applyMute = (isMuted) => {
+    if (isToggleChecked('sync_mute')) {
+        setOnBindings('Mute', isMuted ? 1 : 0);
+    }
+};
+
+/**
+ * pushes the current Windows volume and mute state to Voicemeeter, so a fresh
+ * Voicemeeter session starts in step with Windows
+ */
+const pushCurrentState = () => {
+    const volume = getVolume();
+    const muted = getMuted();
+    if (volume !== null) {
+        applyVolume(volume);
+    }
+    if (muted !== null) {
+        applyMute(muted);
+    }
+};
+
+/**
+ * logs in to the Voicemeeter API once Voicemeeter is running, and waits for
+ * its engine to settle. retries instead of exiting when Voicemeeter is still
+ * starting up
+ */
+const connectVoicemeeter = () => {
+    return new Promise((resolve) => {
+        const attempt = () => {
+            waitForProcess(VOICEMEETER_PROCESS, async () => {
+                let voicemeeter;
+                try {
+                    // init loads the DLL and can only run once per process
+                    voicemeeterApi = voicemeeterApi || (await Voicemeeter.init());
+                    voicemeeter = voicemeeterApi;
+                    voicemeeter.connect();
+                    if (!voicemeeter.$type) {
+                        throw new Error('Voicemeeter is not ready yet');
+                    }
+                } catch (e) {
+                    console.log(
+                        `Voicemeeter: could not connect (${e.message}), retrying`
+                    );
+                    try {
+                        voicemeeter && voicemeeter.disconnect();
+                    } catch {}
+                    setTimeout(attempt, RETRY_MS);
+                    return;
+                }
+
+                // changes happen rapidly on voicemeeter startup, and stop after
+                // the engine is fully loaded. we can wait until changes stop
+                // to detect when the voicemeeter engine is fully loaded
+                let lastEventTimestamp = Date.now();
+                const onChange = () => {
+                    lastEventTimestamp = Date.now();
+                    updateBindingLabels();
+                };
+                if (!changeListenerAttached) {
+                    voicemeeter.attachChangeEvent(() => onChangeHandler());
+                    changeListenerAttached = true;
+                }
+                onChangeHandler = onChange;
+
+                const engineWaiter = setInterval(() => {
+                    if (Date.now() - lastEventTimestamp >= 3000) {
+                        clearInterval(engineWaiter);
+                        voicemeeterConnection = voicemeeter;
+                        console.log('Voicemeeter: Fully Initialized');
+                        resolve(voicemeeter);
+                    }
+                }, 1000);
+            });
+        };
+        attempt();
+    });
+};
+let onChangeHandler = () => {};
+
+/**
+ * watches for Voicemeeter closing, and reconnects when it comes back
+ */
+const watchVoicemeeter = () => {
+    findProcessId(VOICEMEETER_PROCESS, (pid) => {
+        const timer = setInterval(() => {
+            if (pid && isProcessAlive(pid)) {
+                return;
+            }
+            clearInterval(timer);
+            console.log('Voicemeeter: closed, waiting for it to start again');
+            try {
+                voicemeeterConnection && voicemeeterConnection.disconnect();
+            } catch {}
+            voicemeeterConnection = null;
+            connectAndSync();
+        }, 2000);
+    });
+};
+
+/**
+ * connects to Voicemeeter, then brings it in line with Windows
+ */
+const connectAndSync = () => {
+    connectVoicemeeter().then((vm) => {
+        updateBindingLabels();
+        pushCurrentState();
+        if (firstConnect && isToggleChecked('restart_audio_engine_on_app_launch')) {
+            console.log(
+                STRING_CONSOLE_ENTRIES.restartAudioEngine.replace(
+                    '{{REASON}}',
+                    STRING_CONSOLE_ENTRIES.restartAudioEngineReasons.applaunch
+                )
+            );
+            vm.setOption('Command.Restart=1;');
+        }
+        firstConnect = false;
+        watchVoicemeeter();
+    });
+};
+
+/**
  * begins polling Windows audio for changes, and propegates those changes over
  * the Voicemeeter API
  */
 const runWinAudio = () => {
     let settings = getSettings();
-    startAudioScanner(settings.polling_rate);
+
+    AudioEvents.on('started', () => {
+        setInitialVolume();
+    });
+
+    AudioEvents.on('resume', () => {
+        // drivers can reset the volume while waking up, so re-apply the
+        // remembered volume now and once more after things settle
+        if (isToggleChecked('remember_volume')) {
+            resumeGuardUntil = Date.now() + 5000;
+            setInitialVolume();
+            setTimeout(setInitialVolume, 3000);
+        }
+    });
 
     AudioEvents.on('volume', (volume) => {
         // There is an issue with some drivers and Windows versions where the
@@ -185,10 +320,8 @@ const runWinAudio = () => {
         let timeSinceLastVolume = currentTime - lastVolumeTime;
 
         if (volume.new === 100 && timeSinceLastVolume >= 1000) {
-            let fixingVolume = isToggleChecked('apply_volume_fix');
-
             if (
-                fixingVolume &&
+                isToggleChecked('apply_volume_fix') &&
                 null !== lastVolume &&
                 settings.initial_volume !== 100
             ) {
@@ -197,74 +330,19 @@ const runWinAudio = () => {
                 );
                 setVolume(lastVolume);
             }
-            fixingVolume = null;
         }
         lastVolume = volume.new;
         lastVolumeTime = currentTime;
 
-        // propagate volume to Voicemeeter
-        if (voicemeeterConnection) {
-            for (let [key, value] of systray.internalIdMap) {
-                if (
-                    value.checked &&
-                    (value?.sid?.startsWith('Strip') ||
-                        value?.sid?.startsWith('Bus'))
-                ) {
-                    let voicemeeterGain;
-                    if (isToggleChecked('linear_volume_scale')) {
-                        voicemeeterGain = convertVolumeToVoicemeeterGainLinear(
-                            volume.new,
-                            settings.gain_min,
-                            settings.gain_max
-                        );
-                    } else {
-                        voicemeeterGain = convertVolumeToVoicemeeterGain(
-                            volume.new,
-                            settings.gain_min,
-                            settings.gain_max
-                        );
-                    }
-                    let tokens = value.sid.split('_');
-                    try {
-                        voicemeeterConnection.setOption(
-                            `${tokens[0]}[${tokens[1]}].Gain=${voicemeeterGain};`
-                        );
-                    } catch (e) {}
-                    voicemeeterGain = null;
-                    tokens.length = 0;
-                    tokens = null;
-                }
-            }
-        }
-
-        currentTime = null;
-        timeSinceLastVolume = null;
+        applyVolume(volume.new);
         winAudioChanged(volume);
     });
 
     AudioEvents.on('mute', (status) => {
-        // status.new = true or false to indicate mute
-        if (isToggleChecked('sync_mute')) {
-            if (voicemeeterConnection) {
-                for (let [key, value] of systray.internalIdMap) {
-                    if (
-                        value.checked &&
-                        (value?.sid?.startsWith('Strip') ||
-                            value?.sid?.startsWith('Bus'))
-                    ) {
-                        const tokens = value.sid.split('_');
-                        const type = '';
-                        const isMute = status.new ? 1 : 0;
-                        try {
-                            voicemeeterConnection.setOption(
-                                `${tokens[0]}[${tokens[1]}].Mute=${isMute};`
-                            );
-                        } catch (e) {}
-                    }
-                }
-            }
-        }
+        applyMute(status.new);
     });
+
+    startAudioScanner(settings.polling_rate);
 };
 
 /**
@@ -353,30 +431,8 @@ const getVoicemeeterConnection = () => {
  * begins synchronizing audio between Voicemeeter and Windows
  */
 const startAudioSync = () => {
-    AudioEvents.on('started', () => {
-        setInitialVolume();
-        //@todo this is temporarily disabled so we can push out version 1.6.1.0
-        //startWindowsEventScanner();
-    });
-
-    connectVoicemeeter()
-        .then((voicemeeterConnection) => {
-            runWinAudio();
-            updateBindingLabels();
-            if (isToggleChecked('restart_audio_engine_on_app_launch')) {
-                console.log(
-                    STRING_CONSOLE_ENTRIES.restartAudioEngine.replace(
-                        '{{REASON}}',
-                        STRING_CONSOLE_ENTRIES.restartAudioEngineReasons
-                            .applaunch
-                    )
-                );
-                voicemeeterConnection.setOption('Command.Restart=1;');
-            }
-        })
-        .catch((error) => {
-            console.log(error);
-        });
+    runWinAudio();
+    connectAndSync();
 };
 
 export { startAudioSync, getVoicemeeterConnection, rememberCurrentVolume };

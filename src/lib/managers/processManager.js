@@ -67,6 +67,37 @@ const isProcessRunning = (processNameRegex, cb) => {
 };
 
 /**
+ * finds the process id of the first running process whose name matches
+ * @param {regexp} processNameRegex regex that matches a running process name
+ * @param {function} cb called with the process id, or null
+ */
+const findProcessId = (processNameRegex, cb) => {
+    exec('tasklist /fo csv /nh', (err, stdout) => {
+        for (const line of (stdout || '').split(/\r?\n/)) {
+            const [name, pid] = line.split('","').map((x) => x.replace(/"/g, ''));
+            if (name && processNameRegex.test(name.toLowerCase())) {
+                return cb(parseInt(pid, 10));
+            }
+        }
+        cb(null);
+    });
+};
+
+/**
+ * true while a process with this id exists
+ * @param {number} pid the process id
+ */
+const isProcessAlive = (pid) => {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (e) {
+        // EPERM means it exists but belongs to someone else
+        return e.code === 'EPERM';
+    }
+};
+
+/**
  * uses Powershell to restart a currently running process
  * @param {string} processName the name of the target process
  */
@@ -114,6 +145,8 @@ const setProcessAffinity = (processName, affinityCode) => {
 export {
     PRIORITIES,
     isProcessRunning,
+    findProcessId,
+    isProcessAlive,
     restartProcess,
     waitForProcess,
     setProcessAffinity,
