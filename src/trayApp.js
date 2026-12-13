@@ -18,7 +18,6 @@ import { itemShowVoicemeeter } from "./menuItems/voicemeeter/itemShowVoicemeeter
 import { itemRestartVoicemeeter } from "./menuItems/voicemeeter/itemRestartVoicemeeter";
 import { itemRestartAudioEngine } from "./menuItems/voicemeeter/itemRestartAudioEngine";
 import { itemVisitGithub } from "./menuItems/support/itemVisitGithub";
-import { itemDonate } from "./menuItems/support/itemDonate";
 import { itemExit } from "./menuItems/itemExit";
 import { itemOpenApplicationFolder } from "./menuItems/itemOpenApplicationFolder";
 
@@ -50,7 +49,6 @@ const getTrayApp = (color) => {
           enabled: false,
         },
         itemVisitGithub(),
-        itemDonate(),
         SysTray.separator,
         itemOpenApplicationFolder(),
         itemExit({

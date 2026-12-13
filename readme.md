@@ -42,7 +42,6 @@ Close the program if it is running, and open that file in a text editor. Here ar
 -   `polling_rate` is how quickly (in milliseconds) the application will track changes in Windows volume.
 -   `gain_min` is the level Voicemeeter will be if Windows volume is at 0
 -   `gain_max` is the level Voicemeeter will be if Windows volume is at 100. Ignored if "Limit Max Gain To 0dB" is checked.
--   `disable_donate` if set to true, the donate link will be hidden from the tray app (donations are optional and nothing is locked behind them).
 -   `audiodg` should be left alone unless you know what you are doing. It utilizes Windows priority and affinity codes to set both appropriately when "Apply Crackle Fix" is checked.
 -   `toggles` this is an enumerated list of all checkable items in the tray applet.
 -   `device_blacklist` this is an array of all devices to ignore when watching for device connections

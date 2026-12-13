@@ -8,7 +8,6 @@ const defaults = {
   limit_db_gain_to_0: false,
   sync_mute: true,
   remember_volume: false,
-  disable_donate: false,
   audiodg: {
     priority: PRIORITIES.HIGH,
     affinity: 2,

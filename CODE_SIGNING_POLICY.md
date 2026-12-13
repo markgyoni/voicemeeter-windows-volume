@@ -13,4 +13,4 @@ Release binaries built from this repository by GitHub Actions: `VMWV.exe` and th
 
 ## Privacy policy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The "Visit GitHub" and "Donate" menu items open a web page in your browser only when you click them.
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The "Visit Github Page" menu item opens a web page in your browser only when you click it.

@@ -2,7 +2,7 @@
 const STRING_METADATA = {
     name: 'voicemeeter-windows-volume',
     friendlyname: 'Voicemeeter Windows Volume',
-    version: '1.2.0',
+    version: '1.2.1',
 };
 //{{INJECT_END:PKG}}
 
@@ -133,10 +133,6 @@ const STRING_MENU_ITEMS = {
   },
   itemVisitGithub: {
     t: "Visit Github Page",
-    d: "",
-  },
-  itemDonate: {
-    t: "Donate (optional)",
     d: "",
   },
   itemOpenApplicationFolder: {
